@@ -70,10 +70,12 @@ typedef struct {
 
 void pluto_sdr_config_default(pluto_sdr_config_t *cfg);
 
-/* What the attached device can do, as it reports it (zeros until a session has read it). */
+/* What the attached device can do, as it reports it (zeros until a session has read it), with one exception: tune_min_hz/tune_max_hz hold the
+ * AD9361's nominal range (70 MHz to 6 GHz) from install, and `valid` is false until a session has replaced them with the device's own. A caller can
+ * therefore validate the very first tune request instead of learning the range only after the first stream. */
 typedef struct {
   bool valid;
-  uint64_t tune_min_hz, tune_max_hz;   /* RX LO span */
+  uint64_t tune_min_hz, tune_max_hz;   /* RX LO span (nominal until valid) */
   uint32_t rate_min_sps, rate_max_sps; /* converter rate span the device allows */
   uint32_t rate_link_max_sps;          /* what the link is allowed to carry (config.link_max_sps) */
   uint32_t out_rate_min_sps;           /* lowest output rate this driver will plan (device minimum divided by the decimation cap; CS16 cannot go below rate_min_sps) */

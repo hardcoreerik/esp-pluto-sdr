@@ -212,12 +212,16 @@ static void refresh_step(struct pluto_sdr *h, int step) {
   xSemaphoreGive(h->lock);
 }
 
+/* The AD9361's datasheet tuning range. Used only until a session has read the device's own range, so the first tune request can be checked. */
+#define PLUTO_NOMINAL_TUNE_MIN_HZ 70000000ULL
+#define PLUTO_NOMINAL_TUNE_MAX_HZ 6000000000ULL
+
 static void fill_caps(struct pluto_sdr *h) {
   pluto_sdr_caps_t c;
   memset(&c, 0, sizeof c);
   c.valid = true;
-  c.tune_min_hz = h->freq_range.ok ? (uint64_t)h->freq_range.lo : 0;
-  c.tune_max_hz = h->freq_range.ok ? (uint64_t)h->freq_range.hi : 0;
+  c.tune_min_hz = h->freq_range.ok ? (uint64_t)h->freq_range.lo : PLUTO_NOMINAL_TUNE_MIN_HZ;
+  c.tune_max_hz = h->freq_range.ok ? (uint64_t)h->freq_range.hi : PLUTO_NOMINAL_TUNE_MAX_HZ;
   c.rate_min_sps = h->rate_range.ok ? (uint32_t)h->rate_range.lo : 2083334;
   c.rate_max_sps = h->rate_range.ok ? (uint32_t)(h->rate_range.hi > 0xFFFFFFFFLL ? 0xFFFFFFFFLL : h->rate_range.hi) : 61440000;
   c.rate_link_max_sps = h->cfg.link_max_sps;
@@ -554,6 +558,8 @@ int pluto_sdr_install(const pluto_sdr_config_t *cfg, pluto_sdr_handle_t *out) {
   h->raw_bytes = (size_t)cfg->read_samples * 4;
   h->epoch = 1;
   h->decim = 1;
+  h->caps.tune_min_hz = PLUTO_NOMINAL_TUNE_MIN_HZ; /* nominal until a session reads the device (caps.valid stays false) */
+  h->caps.tune_max_hz = PLUTO_NOMINAL_TUNE_MAX_HZ;
   h->lock = xSemaphoreCreateMutex();
   h->conv_lock = xSemaphoreCreateMutex();
   h->filled = xQueueCreate(h->nbuf, sizeof(item_t));
@@ -650,7 +656,8 @@ int pluto_sdr_set_center_freq(pluto_sdr_handle_t h, uint64_t hz) {
   if (!h || hz == 0) return PLUTO_SDR_ERR_INVALID_ARG;
   xSemaphoreTake(h->lock, portMAX_DELAY);
   int err = PLUTO_SDR_OK;
-  if (h->caps.valid && (hz < h->caps.tune_min_hz || hz > h->caps.tune_max_hz)) err = PLUTO_SDR_ERR_BAD_FREQ;
+  /* Checked from install on (nominal range until the device's own is read): an out-of-range request is refused, never clamped. */
+  if (hz < h->caps.tune_min_hz || hz > h->caps.tune_max_hz) err = PLUTO_SDR_ERR_BAD_FREQ;
   else {
     h->req.freq = hz;
     h->req.freq_dirty = true;
